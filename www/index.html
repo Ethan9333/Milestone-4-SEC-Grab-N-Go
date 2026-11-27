@@ -16,13 +16,31 @@
     <header class="app-header"><h2>SEC GRAB-N-GO</h2><span>Login</span></header>
     <div class="page-content login-content"><h3>WELCOME BACK!</h3>
       <form id="loginForm"><label for="loginEmail">University Email</label><input id="loginEmail" type="email" placeholder="student@my.xu.edu.ph" required><label for="loginPassword">Password</label><input id="loginPassword" type="password" placeholder="Enter password" required><button type="submit" class="primary-btn">SIGN IN</button></form>
+      <p id="loginMessage"
+   class="message"
+   role="alert"
+   aria-live="polite"></p>
       <p class="register-text">Don't have an account? <a href="#" id="registerLink">Register</a></p>
     </div>
   </section>
   <section id="registerScreen" class="screen">
     <header class="app-header"><h2>SEC GRAB-N-GO</h2><span>Registration</span></header>
     <div class="page-content"><h3>CREATE AN ACCOUNT</h3>
-      <form id="registerForm"><label for="registerName">Full Name</label><input id="registerName" required><label for="registerEmail">University Email</label><input id="registerEmail" type="email" required><label for="registerPassword">Password</label><input id="registerPassword" type="password" required><button class="primary-btn" type="submit">REGISTER</button></form>
+      <form id="registerForm">
+  <label for="registerName">Full Name</label>
+  <input id="registerName" required>
+
+  <label for="registerEmail">University Email</label>
+  <input id="registerEmail" type="email" required>
+
+  <label for="registerPassword">Password</label>
+  <input id="registerPassword" type="password" minlength="8" required>
+
+  <label for="registerConfirmPassword">Confirm Password</label>
+  <input id="registerConfirmPassword" type="password" minlength="8" required>
+
+  <button class="primary-btn" type="submit">REGISTER</button>
+</form>
       <button id="backToLoginBtn" class="back-btn">← Back to Login</button><p id="registerMessage" class="message" role="status"></p>
     </div>
   </section>
@@ -50,6 +68,15 @@
 </div>
       <p id="stallMessage" class="message" role="status"></p>
       <button id="openVendorDemoBtn" class="outline-btn demo-entry" hidden>Open Vendor Dashboard</button>
+
+<button
+  id="applyVendorBtn"
+  class="outline-btn"
+  type="button"
+  hidden>
+  BECOME A VENDOR
+</button>
+
     </div>
     <nav class="bottom-nav">
   <button class="nav-item selected" data-go="customerHomeScreen">Home</button>
@@ -97,6 +124,12 @@ Your order notifications will appear here.
   <section id="checkoutScreen" class="screen">
     <header class="app-header"><h2>SEC GRAB-N-GO</h2><span>Checkout</span></header>
     <div class="page-content"><button class="back-btn" id="backToCartBtn">← Back to Cart</button><h3>ORDER SUMMARY</h3><p id="checkoutStall" class="subheading"></p><div id="checkoutItems" class="stall-list"></div><div class="cart-summary"><strong>Total Amount:</strong><strong id="checkoutTotal">₱0.00</strong></div><h3>PICKUP DETAILS</h3>
+    <p
+  id="checkoutMessage"
+  class="message"
+  role="alert"
+  aria-live="polite">
+</p>
       <form id="checkoutForm"><label for="pickupName">Customer Name</label><input id="pickupName" placeholder="Enter your full name" required><label for="pickupTime">Preferred Pickup Time</label><input id="pickupTime" type="time" required><label for="paymentMethod">Payment Method</label><select id="paymentMethod" required><option value="qrph">QR Ph (only)</option></select><button class="primary-btn" type="submit">CONTINUE TO QR PH PAYMENT</button></form>
     </div>
   </section>
@@ -126,6 +159,193 @@ Your order notifications will appear here.
     <header class="app-header"><h2>SEC GRAB-N-GO</h2><span>Vendor Dashboard — Demo</span></header>
     <div class="page-content"><button class="back-btn" data-go="customerHomeScreen">← Customer Home</button><h3>VENDOR ORDERS</h3><label for="vendorStall">View orders for stall</label><select id="vendorStall"><option>Stall A</option><option>Stall B</option><option>Stall C</option></select><p class="note">View and manage stall orders stored in Supabase.</p><div id="vendorOrders" class="stall-list"></div></div>
   </section>
+
+<!-- ADMIN DASHBOARD -->
+<section id="adminDashboardScreen" class="screen">
+  <header class="app-header">
+    <h2>SEC GRAB-N-GO</h2>
+    <span>Admin Dashboard</span>
+  </header>
+
+  <div class="page-content">
+    <h3>ADMIN DASHBOARD</h3>
+
+    <p class="subheading">
+      Welcome, Administrator!
+    </p>
+
+    <div class="stall-list">
+
+      <button class="stall-card" id="adminVendorsBtn">
+        <strong>VENDOR APPROVAL</strong>
+        <small>Review and manage vendor applications</small>
+      </button>
+
+      <button class="stall-card" id="adminUsersBtn">
+        <strong>USER MANAGEMENT</strong>
+        <small>Manage customer and vendor accounts</small>
+      </button>
+
+      <button class="stall-card" id="adminStallsBtn">
+        <strong>STALL MANAGEMENT</strong>
+        <small>Manage registered SEC Mall stalls</small>
+      </button>
+
+      <button class="stall-card" id="adminOverviewBtn">
+        <strong>SYSTEM OVERVIEW</strong>
+        <small>View application statistics</small>
+      </button>
+
+    </div>
+
+    <button id="adminLogoutBtn" class="outline-btn">
+      SIGN OUT
+    </button>
+
+  </div>
+</section>
+
+<!-- ADMIN VENDOR APPROVAL SCREEN -->
+<section id="adminVendorApplicationsScreen" class="screen">
+
+  <header class="app-header">
+    <h2>SEC GRAB-N-GO</h2>
+    <span>Vendor Approval</span>
+  </header>
+
+  <div class="page-content">
+
+    <button id="adminVendorBackBtn" class="back-btn">
+      ← Back to Admin Dashboard
+    </button>
+
+    <h3>VENDOR APPLICATIONS</h3>
+
+    <p class="note">
+      Review vendor registration requests
+      submitted to SEC Grab-N-Go.
+    </p>
+
+    <div id="adminApplicationsList" class="stall-list">
+    </div>
+
+    <p id="adminApplicationsMessage"
+       class="message"
+       role="status"
+       aria-live="polite">
+    </p>
+
+  </div>
+
+</section>
+
+<!-- VENDOR APPLICATION SCREEN -->
+<section id="vendorApplicationScreen" class="screen">
+
+  <header class="app-header">
+    <h2>SEC GRAB-N-GO</h2>
+    <span>Vendor Registration</span>
+  </header>
+
+  <div class="page-content">
+
+    <button
+      id="vendorApplicationBackBtn"
+      class="back-btn"
+      type="button">
+      ← Back to Home
+    </button>
+
+    <h3>BECOME A VENDOR</h3>
+
+    <p class="note">
+      Apply to become a registered SEC Mall vendor.
+      Your application will be reviewed by an administrator.
+    </p>
+
+    <form id="vendorApplicationForm">
+
+      <label for="requestedStallName">
+        Stall Name
+      </label>
+
+      <input
+        id="requestedStallName"
+        type="text"
+        placeholder="Enter your stall name"
+        minlength="2"
+        maxlength="100"
+        required>
+
+      <label for="stallDescription">
+        Stall Description
+      </label>
+
+      <textarea
+        id="stallDescription"
+        placeholder="Describe your stall and products"
+        maxlength="500"
+        rows="4"></textarea>
+
+      <button
+        id="submitVendorApplicationBtn"
+        class="primary-btn"
+        type="submit">
+        SUBMIT APPLICATION
+      </button>
+
+    </form>
+
+    <p
+      id="vendorApplicationMessage"
+      class="message"
+      role="status"
+      aria-live="polite">
+    </p>
+
+  </div>
+
+</section>
+
+<!-- ADMIN USER MANAGEMENT SCREEN -->
+<section id="adminUserManagementScreen" class="screen">
+
+  <header class="app-header">
+    <h2>SEC GRAB-N-GO</h2>
+    <span>User Management</span>
+  </header>
+
+  <div class="page-content">
+
+    <button
+      id="adminUsersBackBtn"
+      class="back-btn"
+      type="button">
+      ← Back to Admin Dashboard
+    </button>
+
+    <h3>USER MANAGEMENT</h3>
+
+    <p class="note">
+      View registered customers and vendors,
+      manage account access, and review
+      suspension status.
+    </p>
+
+    <div id="adminUsersList" class="stall-list">
+    </div>
+
+    <p
+      id="adminUsersMessage"
+      class="message"
+      role="status"
+      aria-live="polite">
+    </p>
+
+  </div>
+
+</section>
+
 </main>
 <script src="cordova.js"></script>
 <script src="js/supabase.bundle.js"></script>

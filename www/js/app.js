@@ -11,10 +11,41 @@ document.addEventListener("DOMContentLoaded", function () {
   let activeOrderId = null;
   let checkoutDetails = null;
   let customerEmail = "";
+  let profileRequestId = 0;
+
+
+
   const $ = id => document.getElementById(id);
   const supabase = window.supabaseClient;
   const money = value => "₱" + value.toFixed(2);
   const cartTotal = () => cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
+  async function loadProfileEmail() {
+  const requestId = ++profileRequestId;
+
+  $("profileEmail").textContent = "Loading...";
+
+  try {
+    const { data, error } = await supabase.auth.getUser();
+
+    if (requestId !== profileRequestId) return;
+    if (error) throw error;
+
+    customerEmail = data?.user?.email || "";
+
+    $("profileEmail").textContent =
+      customerEmail || "Not signed in";
+
+  } catch (error) {
+    if (requestId !== profileRequestId) return;
+
+    console.error("Profile loading error:", error);
+
+    customerEmail = "";
+
+    $("profileEmail").textContent =
+      "Unable to load profile. Please try again.";
+  }
+}
   async function loadNotificationsFromSupabase() {
 const container = document.getElementById("notificationsList");
 const message = document.getElementById("notificationsMessage");
@@ -180,16 +211,46 @@ return;
     if (id === "ordersScreen") loadOrdersFromSupabase();
     if (id === "notificationsScreen") loadNotificationsFromSupabase();
     if (id === "vendorScreen") renderVendorOrders();
-    if (id === "profileScreen") $("profileEmail").textContent = customerEmail || "Not signed in";
+    if (id === "profileScreen") loadProfileEmail();
+    window.addEventListener("secgrabngo:signed-out", () => {
+  profileRequestId++;
+
+  customerEmail = "";
+  cart = [];
+  selectedStall = null;
+  orders = [];
+  activeOrderId = null;
+  checkoutDetails = null;
+
+  $("profileEmail").textContent = "Not signed in";
+  $("selectedStallName").textContent = "Stall Menu";
+
+  $("menuItems").replaceChildren();
+  $("ordersList").replaceChildren();
+  $("orderDetailContent").replaceChildren();
+  $("notificationsList").replaceChildren();
+  $("vendorOrders").replaceChildren();
+
+  $("checkoutForm").reset();
+  $("paymentMessage").textContent = "";
+
+  $("stallSearch").value = "";
+  $("stallSearch").dispatchEvent(new Event("input"));
+
+  renderCart();
+});
+
+
+
+
+
+
     window.scrollTo(0, 0);
   }
   document.querySelectorAll("[data-go]").forEach(btn => btn.addEventListener("click", () => showScreen(btn.dataset.go)));
   $("getStartedBtn").addEventListener("click", () => showScreen("loginScreen"));
   $("registerLink").addEventListener("click", e => { e.preventDefault(); showScreen("registerScreen"); });
   $("backToLoginBtn").addEventListener("click", () => showScreen("loginScreen"));
-  $("registerForm").addEventListener("submit", e => { e.preventDefault(); $("registerMessage").textContent = "Registration is a UI demo; no account was created."; });
-  $("loginForm").addEventListener("submit", e => { e.preventDefault(); customerEmail = $("loginEmail").value.trim(); showScreen("customerHomeScreen"); });
-  $("signOutBtn").addEventListener("click", () => { customerEmail = ""; $("loginForm").reset(); showScreen("loginScreen"); });
   $("openVendorDemoBtn").addEventListener("click", async () => {
 try {
 const db = window.supabaseClient;
@@ -321,85 +382,262 @@ dbItems.forEach(item => {
     $("checkoutTotal").textContent = money(cartTotal());
   }
   $("checkoutForm").addEventListener("submit", e => {
-    e.preventDefault(); if (!cart.length || !selectedStall) return;
-    checkoutDetails = {name:$("pickupName").value.trim(), pickupTime:$("pickupTime").value};
-    $("paymentStall").textContent = "Pay to: " + selectedStall;
-    $("paymentTotal").textContent = money(cartTotal());
-    $("paymentMessage").textContent = "";
-    showScreen("paymentScreen");
-  });
-  $("demoFailedBtn").addEventListener("click", () => { $("paymentMessage").textContent = "Demo payment failed. Order not confirmed or sent to vendor."; });
-  $("demoPaidBtn").addEventListener("click", async () => {
-if (!cart.length || !selectedStall || !checkoutDetails) return;
+  e.preventDefault();
 
-const button = $("demoPaidBtn");
-button.disabled = true;
+  const message = $("checkoutMessage");
+  message.textContent = "";
 
-try {
-const db = window.supabaseClient;
+  if (!cart.length || !selectedStall) {
+    message.textContent =
+      "Your cart is empty. Please add items before checkout.";
+    return;
+  }
 
-// Find the selected stall in Supabase
-const { data: stallData, error: stallError } = await db
-.from("stalls")
-.select("id")
-.eq("name", selectedStall)
-.single();
+  const invalidItem = cart.some(item =>
+    !item.menu_item_id ||
+    item.stall !== selectedStall ||
+    !Number.isInteger(item.quantity) ||
+    item.quantity <= 0 ||
+    !Number.isFinite(item.price) ||
+    item.price <= 0
+  );
 
-if (stallError) throw stallError;
+  if (invalidItem || !Number.isFinite(cartTotal())) {
+    message.textContent =
+      "Your cart contains invalid items. Please review your cart.";
+    return;
+  }
 
-// Prepare the order items
-const items = cart.map(item => ({
-menu_item_id: item.menu_item_id,
-quantity: item.quantity
-}));
+  const name = $("pickupName").value.trim();
+  const pickupTime = $("pickupTime").value;
 
-if (items.some(item => !item.menu_item_id)) {
-throw new Error("An item is missing its database ID.");
+  // Validate customer name
+  const validName = /^[\p{L}][\p{L}\p{M} .'\u2019-]*$/u.test(name);
+
+  if (!validName) {
+    alert("Please enter a valid customer name using letters, not numbers.");
+    $("pickupName").focus();
+    return;
+  }
+
+  if (!pickupTime) {
+  message.textContent = "Please select a pickup time.";
+  $("pickupTime").focus();
+  return;
 }
 
-// Save the order in Supabase
-const { data: orderId, error: orderError } = await db.rpc(
-"create_customer_order",
-{
-p_stall_id: stallData.id,
-p_items: items,
-p_pickup_name: checkoutDetails.name,
-p_pickup_time: checkoutDetails.pickupTime
-}
+const now = new Date();
+
+const [hours, minutes] = pickupTime.split(":").map(Number);
+
+const selectedPickup = new Date(
+  now.getFullYear(),
+  now.getMonth(),
+  now.getDate(),
+  hours,
+  minutes
 );
 
-if (orderError) throw orderError;
+if (
+  Number.isNaN(selectedPickup.getTime()) ||
+  selectedPickup <= now
+) {
+  message.textContent =
+    "Please select a valid future pickup time.";
 
-// Display the confirmation
-const order = {
-id: "SEC-" + orderId,
-stall: selectedStall,
-items: cart.map(item => ({ ...item })),
-total: cartTotal(),
-name: checkoutDetails.name,
-pickupTime: checkoutDetails.pickupTime,
-status: "Confirmed",
-payment: "Simulated",
-createdAt: new Date().toLocaleString()
-};
-
-orders.push(order);
-activeOrderId = order.id;
-cart = [];
-checkoutDetails = null;
-
-$("checkoutForm").reset();
-renderConfirmation(order);
-showScreen("confirmationScreen");
-
-} catch (error) {
-console.error("Order saving failed:", error);
-$("paymentMessage").textContent =
-"Unable to save order: " + (error.message || "Unknown error");
-} finally {
-button.disabled = false;
+  $("pickupTime").focus();
+  return;
 }
+
+
+
+
+
+
+  checkoutDetails = {
+    name: name,
+    pickupTime: pickupTime
+  };
+
+  $("paymentStall").textContent = "Pay to: " + selectedStall;
+  $("paymentTotal").textContent = money(cartTotal());
+  $("paymentMessage").textContent = "";
+
+  showScreen("paymentScreen");
 });
+$("checkoutForm").addEventListener("input", () => {
+  $("checkoutMessage").textContent = "";
+});
+  $("demoFailedBtn").addEventListener("click", () => { $("paymentMessage").textContent = "Demo payment failed. Order not confirmed or sent to vendor."; });
+  function generateOrderRequestId() {
+  const bytes = new Uint8Array(16);
+  window.crypto.getRandomValues(bytes);
+
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+
+  const hex = Array.from(bytes, byte =>
+    byte.toString(16).padStart(2, "0")
+  ).join("");
+
+  return [
+    hex.slice(0, 8),
+    hex.slice(8, 12),
+    hex.slice(12, 16),
+    hex.slice(16, 20),
+    hex.slice(20)
+  ].join("-");
+}
+  
+$("demoPaidBtn").addEventListener("click", async () => {
+  const message = $("paymentMessage");
+
+  if (!cart.length || !selectedStall || !checkoutDetails) {
+    message.textContent =
+      "Your order details are incomplete. Please return to checkout.";
+    return;
+  }
+
+  const button = $("demoPaidBtn");
+
+  if (button.disabled) return;
+
+  button.disabled = true;
+  message.textContent = "Submitting your order...";
+
+  try {
+    const db = window.supabaseClient;
+
+    // Verify the authenticated customer
+    const { data: authData, error: authError } =
+      await db.auth.getUser();
+
+    if (authError) throw authError;
+
+    const user = authData?.user;
+
+    if (!user) {
+      throw new Error("Please sign in again.");
+    }
+
+    // Retrieve selected stall
+    const { data: stallData, error: stallError } = await db
+      .from("stalls")
+      .select("id")
+      .eq("name", selectedStall)
+      .single();
+
+    if (stallError) throw stallError;
+
+    // Prepare order items
+    const items = cart.map(item => ({
+      menu_item_id: item.menu_item_id,
+      quantity: item.quantity
+    }));
+
+    if (items.some(item => !item.menu_item_id)) {
+      throw new Error("An item is missing its database ID.");
+    }
+
+    // Identify an exact order submission
+    const requestSignature = JSON.stringify({
+      stallId: stallData.id,
+      items: items,
+      pickupName: checkoutDetails.name.trim(),
+      pickupTime: checkoutDetails.pickupTime.trim()
+    });
+
+    // Keep pending requests for this customer
+    const storageKey =
+      "secgrabngo:pending-orders:" + user.id;
+
+    let pendingOrders = JSON.parse(
+      localStorage.getItem(storageKey) || "[]"
+    );
+
+    if (!Array.isArray(pendingOrders)) {
+      throw new Error("Invalid pending order data.");
+    }
+
+    // Reuse the ID if the same order is retried
+    let pendingRequest = pendingOrders.find(
+      entry => entry.signature === requestSignature
+    );
+
+    if (!pendingRequest) {
+      pendingRequest = {
+        id: generateOrderRequestId(),
+        signature: requestSignature
+      };
+
+      pendingOrders.push(pendingRequest);
+
+      // Store before sending to Supabase
+      localStorage.setItem(
+        storageKey,
+        JSON.stringify(pendingOrders)
+      );
+    }
+
+    // Save order using the new five-parameter RPC
+    const { data: orderId, error: orderError } =
+      await db.rpc("create_customer_order", {
+        p_stall_id: stallData.id,
+        p_items: items,
+        p_pickup_name: checkoutDetails.name,
+        p_pickup_time: checkoutDetails.pickupTime,
+        p_client_request_id: pendingRequest.id
+      });
+
+    if (orderError) throw orderError;
+
+    // Supabase confirmed this order.
+    // Remove only its pending request ID.
+    pendingOrders = pendingOrders.filter(
+      entry => entry.id !== pendingRequest.id
+    );
+
+    localStorage.setItem(
+      storageKey,
+      JSON.stringify(pendingOrders)
+    );
+
+    // Display order confirmation
+    const order = {
+      id: "SEC-" + orderId,
+      stall: selectedStall,
+      items: cart.map(item => ({ ...item })),
+      total: cartTotal(),
+      name: checkoutDetails.name,
+      pickupTime: checkoutDetails.pickupTime,
+      status: "Confirmed",
+      payment: "Simulated",
+      createdAt: new Date().toLocaleString()
+    };
+
+    orders.push(order);
+    activeOrderId = order.id;
+
+    cart = [];
+    checkoutDetails = null;
+
+    $("checkoutForm").reset();
+
+    renderConfirmation(order);
+    showScreen("confirmationScreen");
+
+  } catch (error) {
+    console.error("Order saving failed:", error);
+
+    message.textContent =
+      "We couldn't confirm whether your order was saved. " +
+      "Please check your Order History before trying again.";
+
+  } finally {
+    button.disabled = false;
+  }
+});
+
   function addDetailLine(container, label, value) {
     const p = document.createElement("p");
     const strong = document.createElement("strong"); strong.textContent = label + ": ";

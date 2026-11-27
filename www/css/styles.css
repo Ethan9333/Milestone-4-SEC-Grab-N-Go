@@ -577,3 +577,7 @@ span {
 [hidden]{
   display: none !important;
 }
+/* Vendor access UI: a different script cannot reveal this button to customers. */
+body:not([data-account-role="vendor"]) #openVendorDemoBtn {
+  display: none !important;
+}
