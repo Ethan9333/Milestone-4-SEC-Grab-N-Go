@@ -1,0 +1,30 @@
+name: SEC Grab-NGo source tests
+
+on:
+  push:
+    branches:
+      - sync-toytub-milestone5-defense
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Run automated tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Install browser for regression tests
+        run: npx playwright install --with-deps chromium
+      - name: Run tests
+        run: npm test
