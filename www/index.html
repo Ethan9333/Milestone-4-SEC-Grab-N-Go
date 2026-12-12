@@ -47,43 +47,16 @@
   <section id="customerHomeScreen" class="screen">
     <header class="app-header"><h2>SEC GRAB-N-GO</h2><span>Stall directory</span></header>
     <div class="page-content"><h3>FIND YOUR NEXT MEAL</h3><input type="search" id="stallSearch" placeholder="Search SEC Mall stalls" aria-label="Search SEC Mall stalls">
-      <div class="stall-list">
-  <button class="stall-card" data-stall="Stall A">
-    <strong>Stall A</strong>
-    <small>Rice meals and snacks</small>
-    <small id="queueStallA" class="queue-count">Queue: Loading...</small>
-  </button>
-
-  <button class="stall-card" data-stall="Stall B">
-    <strong>Stall B</strong>
-    <small>Drinks and desserts</small>
-    <small id="queueStallB" class="queue-count">Queue: Loading...</small>
-  </button>
-
-  <button class="stall-card" data-stall="Stall C">
-    <strong>Stall C</strong>
-    <small>Sandwiches</small>
-    <small id="queueStallC" class="queue-count">Queue: Loading...</small>
-  </button>
-</div>
+      <!-- Populated from Supabase, including newly approved vendor stalls -->
+      <div id="customerStallList" class="stall-list"></div>
       <p id="stallMessage" class="message" role="status"></p>
-      <button id="openVendorDemoBtn" class="outline-btn demo-entry" hidden>Open Vendor Dashboard</button>
-
-<button
-  id="applyVendorBtn"
-  class="outline-btn"
-  type="button"
-  hidden>
-  BECOME A VENDOR
-</button>
-
     </div>
-    <nav class="bottom-nav">
-  <button class="nav-item selected" data-go="customerHomeScreen">Home</button>
-  <button class="nav-item" data-go="ordersScreen">Orders</button>
-  <button class="nav-item" data-go="notificationsScreen">Notifications</button>
-  <button class="nav-item" data-go="profileScreen">Profile</button>
-</nav>
+    <nav id="customerNav" class="bottom-nav" aria-label="Customer navigation">
+      <button type="button" class="nav-item selected" data-go="customerHomeScreen" aria-current="page">Home</button>
+      <button type="button" class="nav-item" data-go="ordersScreen">Orders</button>
+      <button type="button" class="nav-item" data-go="notificationsScreen">Notifications</button>
+      <button type="button" class="nav-item" data-go="profileScreen">Profile</button>
+    </nav>
   </section>
   <section id="notificationsScreen" class="screen">
 <header class="app-header">
@@ -105,11 +78,6 @@ Your order notifications will appear here.
 </p>
 </div>
 
-<nav class="bottom-nav">
-<button class="nav-item" data-go="customerHomeScreen">Home</button>
-<button class="nav-item" data-go="ordersScreen">Orders</button>
-<button class="nav-item selected">Notifications</button>
-</nav>
 </section>
   <section id="stallMenuScreen" class="screen">
     <header class="app-header"><h2>SEC GRAB-N-GO</h2><span id="selectedStallName">Stall Menu</span></header>
@@ -130,34 +98,98 @@ Your order notifications will appear here.
   role="alert"
   aria-live="polite">
 </p>
-      <form id="checkoutForm"><label for="pickupName">Customer Name</label><input id="pickupName" placeholder="Enter your full name" required><label for="pickupTime">Preferred Pickup Time</label><input id="pickupTime" type="time" required><label for="paymentMethod">Payment Method</label><select id="paymentMethod" required><option value="qrph">QR Ph (only)</option></select><button class="primary-btn" type="submit">CONTINUE TO QR PH PAYMENT</button></form>
+      <p class="note">Checkout saves an unpaid order before showing the QR. If you already sent money, resume that order from My Orders and select Paid.</p>
+      <form id="checkoutForm"><label for="pickupName">Customer Name</label><input id="pickupName" placeholder="Enter your full name" required><label for="pickupTime">Preferred Pickup Time</label><input id="pickupTime" type="time" required><label for="paymentMethod">Payment Method</label><select id="paymentMethod" required><option value="qrph">QR Payment</option></select><button class="primary-btn" type="submit">CONTINUE TO PAYMENT</button></form>
     </div>
   </section>
   <section id="paymentScreen" class="screen">
-    <header class="app-header"><h2>SEC GRAB-N-GO</h2><span>QR Ph Payment</span></header>
-    <div class="page-content"><button class="back-btn" data-go="checkoutScreen">← Back to Checkout</button><h3>PAY WITH QR PH</h3><p id="paymentStall" class="subheading"></p><div class="qr-placeholder"><span class="qr-icon">▦</span><strong>STALL QR PH CODE</strong><small>Actual vendor QR image will be added later.</small><small>Not a scannable payment code</small></div><div class="cart-summary"><strong>Amount to Pay:</strong><strong id="paymentTotal">₱0.00</strong></div><p class="note">Milestone 2 demonstration only. No actual QR Ph transaction or payment verification occurs here.</p><button id="demoPaidBtn" class="primary-btn">SIMULATE VERIFIED PAYMENT</button><button id="demoFailedBtn" class="outline-btn">SIMULATE FAILED PAYMENT</button><p id="paymentMessage" class="message" role="status"></p></div>
+    <header class="app-header"><h2>SEC GRAB-N-GO</h2><span>QR Payment</span></header>
+    <div class="page-content">
+      <button class="back-btn" id="backToCheckoutBtn" type="button">← Back to Checkout</button>
+      <h3>QR PAYMENT</h3>
+      <p id="paymentOrderNumber" class="subheading"></p>
+      <p id="paymentStall" class="subheading"></p>
+      <p id="paymentProvider" class="subheading"></p>
+      <p id="paymentRecipient" class="subheading"></p>
+      <img id="paymentQrImage" class="payment-qr" alt="Payment QR uploaded by this stall" hidden>
+      <p id="paymentQrFormat" class="note"></p>
+      <button id="savePaymentQrBtn" type="button" class="outline-btn" hidden>Save QR Image</button>
+      <div class="cart-summary"><strong>Order Total:</strong><strong id="paymentTotal">₱0.00</strong></div>
+      <p class="note">Before sending money, confirm the recipient and exact amount in your payment app. Enter the amount manually if needed. Stop if either detail differs or your app cannot read the QR.</p>
+      <p class="note">Tap Paid after sending the payment. If you already sent money for this saved order, do not send it again. The vendor will check their transaction history. This button and any reference number do not independently prove payment.</p>
+      <button id="paymentPaidBtn" type="button" class="primary-btn" disabled>PAID</button>
+      <p id="paymentMessage" class="message" role="status"></p>
+      <button id="startNewPaymentBtn" type="button" class="outline-btn" hidden>Start a new checkout</button>
+    </div>
   </section>
   <section id="confirmationScreen" class="screen">
-    <header class="app-header"><h2>SEC GRAB-N-GO</h2><span>Order Confirmation</span></header>
-    <div class="page-content"><div class="confirmation-mark">✓</div><h3 class="center">ORDER CONFIRMED (DEMO)</h3><p class="note center">Payment success was simulated. This is not proof of an actual payment.</p><div id="confirmationDetails" class="detail-panel"></div><button class="primary-btn" data-go="ordersScreen">VIEW MY ORDERS</button><button class="outline-btn" data-go="customerHomeScreen">BACK TO STALL DIRECTORY</button></div>
+    <header class="app-header"><h2>SEC GRAB-N-GO</h2><span>Payment Submission</span></header>
+    <div class="page-content"><div class="confirmation-mark">✓</div><h3 class="center">PAYMENT SUBMITTED</h3><p id="confirmationMessage" class="note center"></p><div id="confirmationDetails" class="detail-panel"></div><button class="primary-btn" data-go="ordersScreen">VIEW MY ORDERS</button><button class="outline-btn" data-go="customerHomeScreen">BACK TO STALL DIRECTORY</button></div>
   </section>
   <section id="ordersScreen" class="screen">
     <header class="app-header"><h2>SEC GRAB-N-GO</h2><span>My Orders</span></header>
-    <div class="page-content"><h3>MY ORDERS</h3><p class="note">View your orders and track their status in real time.</p><div id="ordersList" class="stall-list"></div></div>
-    <nav class="bottom-nav"><button class="nav-item" data-go="customerHomeScreen">Home</button><button class="nav-item selected">Orders</button><button class="nav-item" data-go="profileScreen">Profile</button></nav>
+    <div class="page-content"><h3 id="ordersHeading" tabindex="-1">MY ORDERS</h3><p id="ordersMessage" class="message" role="status"></p><div id="ordersList" class="stall-list"></div></div>
   </section>
   <section id="orderDetailScreen" class="screen">
     <header class="app-header"><h2>SEC GRAB-N-GO</h2><span>Order Status</span></header>
-    <div class="page-content"><button class="back-btn" data-go="ordersScreen">← Back to My Orders</button><h3>ORDER DETAILS</h3><div id="orderDetailContent" class="detail-panel"></div></div>
+    <div class="page-content">
+      <button type="button" class="back-btn" id="backToOrdersBtn">← Back to My Orders</button>
+      <h3 id="orderDetailHeading" tabindex="-1">ORDER DETAILS</h3>
+      <button type="button" class="outline-btn" id="refreshOrderDetailBtn">Refresh</button>
+      <p id="orderDetailMessage" class="message" role="status"></p>
+      <div id="orderDetailContent" class="detail-panel" hidden></div>
+    </div>
   </section>
   <section id="profileScreen" class="screen">
     <header class="app-header"><h2>SEC GRAB-N-GO</h2><span>Customer Profile</span></header>
-    <div class="page-content"><h3>MY PROFILE</h3><div class="detail-panel"><strong>Customer Account (Demo)</strong><p id="profileEmail"></p></div><button id="signOutBtn" class="outline-btn">SIGN OUT</button></div>
-    <nav class="bottom-nav"><button class="nav-item" data-go="customerHomeScreen">Home</button><button class="nav-item" data-go="ordersScreen">Orders</button><button class="nav-item selected">Profile</button></nav>
+    <div class="page-content">
+      <h3>MY PROFILE</h3>
+      <div class="detail-panel"><strong>Customer Account (Demo)</strong><p id="profileEmail"></p></div>
+      <button id="applyVendorBtn" class="outline-btn" type="button" hidden>BECOME A VENDOR</button>
+      <button id="signOutBtn" class="outline-btn" type="button">SIGN OUT</button>
+    </div>
   </section>
   <section id="vendorScreen" class="screen">
-    <header class="app-header"><h2>SEC GRAB-N-GO</h2><span>Vendor Dashboard — Demo</span></header>
-    <div class="page-content"><button class="back-btn" data-go="customerHomeScreen">← Customer Home</button><h3>VENDOR ORDERS</h3><label for="vendorStall">View orders for stall</label><select id="vendorStall"><option>Stall A</option><option>Stall B</option><option>Stall C</option></select><p class="note">View and manage stall orders stored in Supabase.</p><div id="vendorOrders" class="stall-list"></div></div>
+    <header class="app-header"><h2>SEC GRAB-N-GO</h2><span>Vendor Dashboard</span></header>
+    <div class="page-content">
+      <h3>VENDOR ORDERS</h3>
+      <button id="vendorLogoutBtn" class="outline-btn" type="button">SIGN OUT</button>
+      <label for="vendorStall">View orders for stall</label>
+      <select id="vendorStall" disabled></select>
+      <button type="button" class="outline-btn" id="refreshVendorOrdersBtn" disabled>Refresh Orders</button>
+      <section class="detail-panel" aria-labelledby="vendorQrHeading">
+        <h3 id="vendorQrHeading">PAYMENT QR</h3>
+        <p class="note">Upload the reusable receive-payment QR from your GCash, Maya, or bank app. Use just the QR image. Keep account credentials and other personal details out of the upload.</p>
+        <label for="vendorQrProvider">Payment provider</label>
+        <select id="vendorQrProvider" disabled>
+          <option value="">Choose a provider</option>
+          <option>GCash</option>
+          <option>Maya</option>
+          <option>Bank</option>
+        </select>
+        <div id="vendorQrBankField" hidden>
+          <label for="vendorQrBank">Bank name</label>
+          <input id="vendorQrBank" type="text" maxlength="80" disabled>
+        </div>
+        <label for="vendorQrRecipient">Recipient name shown in the payment app</label>
+        <input id="vendorQrRecipient" type="text" maxlength="100" disabled>
+        <label for="vendorQrFile">Upload a payment QR (PNG or JPEG, up to 1 MB)</label>
+        <input id="vendorQrFile" type="file" accept="image/png,image/jpeg" disabled>
+        <img id="vendorQrImage" class="payment-qr" alt="Preview of stall payment QR" hidden>
+        <button id="saveVendorQrBtn" type="button" class="primary-btn" disabled>SAVE PAYMENT QR</button>
+        <p id="vendorQrMessage" class="message" role="status"></p>
+      </section>
+      <section aria-labelledby="paymentReviewHeading">
+        <h3 id="paymentReviewHeading">PAYMENTS AWAITING VERIFICATION</h3>
+        <p class="note">Check your own GCash, Maya, or bank transaction history for the correct amount and recipient before confirming. A claim, reference number, or screenshot alone does not prove that money arrived.</p>
+        <p id="vendorPaymentsMessage" class="message" role="status"></p>
+        <div id="vendorPayments" class="stall-list"></div>
+        <div id="vendorPaymentNotices" class="stall-list"></div>
+      </section>
+      <h3>FULFILLMENT ORDERS</h3>
+      <p class="message" id="vendorOrdersMessage" role="status"></p>
+      <div id="vendorOrders" class="stall-list"></div>
+    </div>
   </section>
 
 <!-- ADMIN DASHBOARD -->
@@ -253,7 +285,7 @@ Your order notifications will appear here.
       id="vendorApplicationBackBtn"
       class="back-btn"
       type="button">
-      ← Back to Home
+      ← Back to Profile
     </button>
 
     <h3>BECOME A VENDOR</h3>
@@ -346,12 +378,87 @@ Your order notifications will appear here.
 
 </section>
 
+<!-- ADMIN STALL MANAGEMENT SCREEN -->
+<section id="adminStallManagementScreen" class="screen">
+  <header class="app-header">
+    <h2>SEC GRAB-N-GO</h2>
+    <span>Stall Management</span>
+  </header>
+
+  <div class="page-content">
+    <button id="adminStallsBackBtn" class="back-btn" type="button">
+      ← Back to Admin Dashboard
+    </button>
+
+    <h3>STALL MANAGEMENT</h3>
+
+    <p class="note">
+      View registered SEC Mall stalls, their assigned vendors,
+      and their current open or closed status.
+    </p>
+
+    <div id="adminStallsList" class="stall-list"></div>
+
+    <p id="adminStallsMessage"
+       class="message"
+       role="status"
+       aria-live="polite"></p>
+  </div>
+</section>
+
+<!-- ADMIN SYSTEM OVERVIEW SCREEN -->
+<section id="adminSystemOverviewScreen" class="screen">
+
+  <header class="app-header">
+    <h2>SEC GRAB-N-GO</h2>
+    <span>System Overview</span>
+  </header>
+
+  <div class="page-content">
+
+    <button
+      id="adminOverviewBackBtn"
+      class="back-btn"
+      type="button">
+      ← Back to Admin Dashboard
+    </button>
+
+    <h3>SYSTEM OVERVIEW</h3>
+
+    <p class="note">
+      View current application statistics
+      retrieved from Supabase.
+    </p>
+
+    <button
+      id="adminOverviewRefreshBtn"
+      class="outline-btn"
+      type="button">
+      REFRESH STATISTICS
+    </button>
+
+    <div
+      id="adminOverviewStats"
+      class="stall-list">
+    </div>
+
+    <p
+      id="adminOverviewMessage"
+      class="message"
+      role="status"
+      aria-live="polite">
+    </p>
+
+  </div>
+
+</section>
+
 </main>
 <script src="cordova.js"></script>
 <script src="js/supabase.bundle.js"></script>
 <script src="js/supabase-config.js"></script>
-<script src="js/auth.js"></script>
 <script src="js/app.js"></script>
+<script src="js/auth.js"></script>
 
 </body>
 </html>

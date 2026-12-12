@@ -2,10 +2,11 @@
   "name": "com.secgrabngo.app",
   "displayName": "SEC Grab-N-Go",
   "version": "1.0.0",
-  "description": "A sample Apache Cordova application that responds to the deviceready event.",
-  "main": "index.js",
+  "description": "Food stall ordering and pickup for Xavier Ateneo SEC Mall.",
+  "private": true,
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "build:supabase": "esbuild src/supabase-entry.js --bundle --outfile=www/js/supabase.bundle.js",
+    "test": "node --test tests/*.cjs"
   },
   "keywords": [
     "ecosystem:cordova"
@@ -13,8 +14,12 @@
   "author": "Apache Cordova Team",
   "license": "Apache-2.0",
   "devDependencies": {
+    "@electric-sql/pglite": "0.3.14",
     "cordova-android": "^15.1.0",
-    "esbuild": "^0.28.2"
+    "esbuild": "^0.28.2",
+    "playwright": "1.62.1",
+    "pngjs": "5.0.0",
+    "qrcode": "1.5.4"
   },
   "cordova": {
     "platforms": [
@@ -22,6 +27,7 @@
     ]
   },
   "dependencies": {
-    "@supabase/supabase-js": "^2.119.0"
+    "@supabase/supabase-js": "^2.119.0",
+    "jsqr": "1.4.0"
   }
 }

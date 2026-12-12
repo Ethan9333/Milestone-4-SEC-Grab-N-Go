@@ -2,20 +2,14 @@ document.addEventListener("DOMContentLoaded", function () {
 const db = window.supabaseClient;
 const $ = id => document.getElementById(id);
 
-// Role visibility is controlled in one place. The body attribute also lets
-// CSS keep vendor-only controls hidden if another script changes `hidden`.
 let authActionVersion = 0;
+let screenVisitId = 0;
 
 function applyVerifiedRole(role) {
   const allowedRoles = ["customer", "vendor", "admin"];
   const verifiedRole = allowedRoles.includes(role) ? role : "none";
 
   document.body.dataset.accountRole = verifiedRole;
-
-  const vendorButton = $("openVendorDemoBtn");
-  if (vendorButton) {
-    vendorButton.hidden = verifiedRole !== "vendor";
-  }
 
   const vendorApplicationButton = $("applyVendorBtn");
   if (vendorApplicationButton) {
@@ -32,16 +26,34 @@ return;
 applyVerifiedRole(null);
 
 function navigate(screenId) {
-document.querySelectorAll(".screen").forEach(screen => {
-screen.classList.remove("active");
-});
+  const target = $(screenId);
+  if (!target) return;
+  if (!target.classList.contains("active")) screenVisitId++;
 
-const target = $(screenId);
-
-if (target) {
-target.classList.add("active");
-window.scrollTo(0, 0);
+  window.dispatchEvent(new CustomEvent("secgrabngo:navigate", { detail: screenId }));
 }
+
+async function openVerifiedSession(userId, version) {
+  const { data: profile, error } = await db
+    .from("profiles")
+    .select("role, is_suspended")
+    .eq("id", userId)
+    .single();
+
+  if (version !== authActionVersion) return;
+  if (error) throw error;
+  if (profile?.is_suspended === true) {
+    await rejectSuspendedSession(version);
+    return;
+  }
+
+  const role = profile?.role;
+  applyVerifiedRole(role);
+  switch (role) {
+    case "admin": navigate("adminDashboardScreen"); break;
+    case "vendor": navigate("vendorScreen"); break;
+    default: navigate("customerHomeScreen");
+  }
 }
 
 
@@ -141,6 +153,7 @@ if (password.length < 8) {
   return;
 }
 
+const registerVersion = ++authActionVersion;
 try {
 const result = await db.auth.signUp({
 email: email,
@@ -152,12 +165,13 @@ full_name: name
 }
 });
 
+if (registerVersion !== authActionVersion) return;
 if (result.error) {
 throw result.error;
 }
 
 if (result.data.session) {
-navigate("customerHomeScreen");
+await openVerifiedSession(result.data.session.user.id, registerVersion);
 } else {
   message.textContent =
     "If your registration is eligible, you will receive a confirmation email. " +
@@ -165,6 +179,7 @@ navigate("customerHomeScreen");
     "If you already have an account, please log in instead.";
 }
 } catch (error) {
+if (registerVersion !== authActionVersion) return;
 message.textContent = error.message || "Registration failed.";
 }
 }, true);
@@ -206,37 +221,11 @@ if (result.error) {
 throw result.error;
 }
 
-// Get the logged-in user's role from Supabase
-const { data: profile, error: profileError } = await db
-.from("profiles")
-.select("role, is_suspended")
-.eq("id", result.data.user.id)
-.single();
-
-
 if (loginVersion !== authActionVersion) return;
-
-if (profileError) throw profileError;
-
-// Prevent suspended accounts from logging in
-if (profile?.is_suspended === true) {
-  await rejectSuspendedSession(loginVersion);
-  return;
-}
-
-// Apply the verified account role
-applyVerifiedRole(profile?.role);
-
-
-// Navigate based on the authenticated user's role
-if (profile?.role === "admin") {
-  navigate("adminDashboardScreen");
-} else {
-  navigate("customerHomeScreen");
-}
-
+await openVerifiedSession(result.data.user.id, loginVersion);
 
 } catch (error) {
+  if (loginVersion !== authActionVersion) return;
   console.error("Login error:", error);
 
   $("loginMessage").textContent =
@@ -244,94 +233,66 @@ if (profile?.role === "admin") {
 }
 }, true);
 
-// Customer sign out
-$("signOutBtn").addEventListener("click", async function (event) {
-event.preventDefault();
-event.stopImmediatePropagation();
+async function signOut(event) {
+  const button = event.currentTarget;
+  button.disabled = true;
 
-try {
-const result = await db.auth.signOut();
+  try {
+    const { error } = await db.auth.signOut();
+    if (error) throw error;
 
-if (result.error) {
-throw result.error;
+    // Invalidate any in-flight session lookup and clear role-specific UI.
+    ++authActionVersion;
+    applyVerifiedRole(null);
+    $("loginForm").reset();
+    $("registerForm").reset();
+    $("registerMessage").textContent = "";
+
+    window.dispatchEvent(new Event("secgrabngo:signed-out"));
+    navigate("loginScreen");
+  } catch (error) {
+    alert(error.message || "Sign out failed.");
+  } finally {
+    button.disabled = false;
+  }
 }
 
-// Invalidate any in-flight session lookup and clear role-specific UI.
-++authActionVersion;
-applyVerifiedRole(null);
-$("loginForm").reset();
-$("registerForm").reset();
-$("registerMessage").textContent = "";
-
-window.dispatchEvent(
-  new Event("secgrabngo:signed-out")
-);
-$("applyVendorBtn").hidden = true;
-navigate("loginScreen");
-
-} catch (error) {
-alert(error.message || "Sign out failed.");
+for (const id of ["signOutBtn", "vendorLogoutBtn", "adminLogoutBtn"]) {
+  $(id).addEventListener("click", signOut);
 }
-}, true);
 
-// Restore existing session
 async function restoreSession() {
-const restoreVersion = authActionVersion;
-try {
-const result = await db.auth.getSession();
-if (restoreVersion !== authActionVersion) return;
+  const restoreVersion = authActionVersion;
+  try {
+    const { data, error } = await db.auth.getSession();
+    if (restoreVersion !== authActionVersion) return;
+    if (error) throw error;
 
-if (result.error) {
-throw result.error;
-}
-
-if (result.data.session) {
-const { data: profile, error: profileError } = await db
-  .from("profiles")
-  .select("role, is_suspended")
-  .eq("id", result.data.session.user.id)
-  .single();
-
-
-if (restoreVersion !== authActionVersion) return;
-
-if (profileError) throw profileError;
-
-// Prevent suspended accounts from restoring sessions
-if (profile?.is_suspended === true) {
-  await rejectSuspendedSession(restoreVersion);
-  return;
-}
-
-// Restore the verified account role
-applyVerifiedRole(profile?.role);
-
-
-// Restore the appropriate dashboard
-if (profile?.role === "admin") {
-  navigate("adminDashboardScreen");
-} else {
-  navigate("customerHomeScreen");
-}
-
-} else if (restoreVersion === authActionVersion) {
-  applyVerifiedRole(null);
-}
-} catch (error) {
-console.error("Session restoration failed:", error.message);
-}
-}
-
-const adminLogoutButton = $("adminLogoutBtn");
-
-if (adminLogoutButton) {
-  adminLogoutButton.addEventListener("click", function (event) {
-    event.preventDefault();
-    $("signOutBtn").click();
-  });
+    if (data.session) {
+      await openVerifiedSession(data.session.user.id, restoreVersion);
+    } else {
+      applyVerifiedRole(null);
+    }
+  } catch (error) {
+    console.error("Session restoration failed:", error.message);
+  }
 }
 
 // ADMIN VENDOR APPLICATIONS
+
+let adminRequestId = 0;
+
+function adminViewRequest(screenId) {
+  const requestId = ++adminRequestId;
+  const authVersion = authActionVersion;
+  const visitId = screenVisitId;
+  const isSameVisit = () => visitId === screenVisitId && authVersion === authActionVersion &&
+    $(screenId).classList.contains("active");
+  return {
+    isSameVisit,
+    isCurrent: () => requestId === adminRequestId && isSameVisit()
+  };
+}
 
 const adminVendorsBtn = $("adminVendorsBtn");
 const adminVendorBackBtn = $("adminVendorBackBtn");
@@ -340,6 +301,7 @@ if (adminVendorsBtn) {
   adminVendorsBtn.addEventListener("click", async () => {
 
     navigate("adminVendorApplicationsScreen");
+    const { isCurrent, isSameVisit } = adminViewRequest("adminVendorApplicationsScreen");
 
     const list = $("adminApplicationsList");
     const message = $("adminApplicationsMessage");
@@ -361,6 +323,7 @@ if (adminVendorsBtn) {
         `)
         .order("created_at", { ascending: false });
 
+      if (!isCurrent()) return;
       if (error) throw error;
 
       const applications = data || [];
@@ -423,6 +386,7 @@ if (application.status === "pending") {
   rejectBtn.textContent = "REJECT";
 
   async function reviewApplication(decision) {
+    if (!isCurrent() || approveBtn.disabled) return;
 
     const action =
       decision === "approved" ? "approve" : "reject";
@@ -450,12 +414,14 @@ if (application.status === "pending") {
         }
       );
 
+      if (!isSameVisit()) return;
       if (error) throw error;
 
       // Reload the applications from Supabase
       adminVendorsBtn.click();
 
     } catch (error) {
+      if (!isSameVisit()) return;
       console.error("Application review failed:", error);
 
       message.textContent =
@@ -484,6 +450,7 @@ if (application.status === "pending") {
       });
 
     } catch (error) {
+      if (!isCurrent()) return;
       console.error("Vendor application error:", error);
 
       message.textContent =
@@ -506,6 +473,7 @@ const vendorApplicationForm = $("vendorApplicationForm");
 
 if (applyVendorBtn) {
   applyVendorBtn.addEventListener("click", () => {
+    if (document.body.dataset.accountRole !== "customer") return;
     $("vendorApplicationMessage").textContent = "";
     navigate("vendorApplicationScreen");
   });
@@ -513,7 +481,7 @@ if (applyVendorBtn) {
 
 if (vendorApplicationBackBtn) {
   vendorApplicationBackBtn.addEventListener("click", () => {
-    navigate("customerHomeScreen");
+    navigate("profileScreen");
   });
 }
 
@@ -524,7 +492,7 @@ if (vendorApplicationForm) {
     const message = $("vendorApplicationMessage");
     const button = $("submitVendorApplicationBtn");
 
-    if (button.disabled) return;
+    if (button.disabled || document.body.dataset.accountRole !== "customer") return;
 
     const stallName = $("requestedStallName").value.trim();
     const description = $("stallDescription").value.trim();
@@ -587,6 +555,7 @@ if (adminUsersBtn) {
   adminUsersBtn.addEventListener("click", async () => {
 
     navigate("adminUserManagementScreen");
+    const { isCurrent, isSameVisit } = adminViewRequest("adminUserManagementScreen");
 
     const list = $("adminUsersList");
     const message = $("adminUsersMessage");
@@ -600,6 +569,7 @@ if (adminUsersBtn) {
         "admin_list_users"
       );
 
+      if (!isCurrent()) return;
       if (error) throw error;
 
       const users = data || [];
@@ -664,6 +634,7 @@ if (adminUsersBtn) {
           : "SUSPEND ACCOUNT";
 
         actionButton.addEventListener("click", async () => {
+          if (!isCurrent() || actionButton.disabled) return;
 
           const suspend = !user.is_suspended;
 
@@ -692,6 +663,7 @@ if (adminUsersBtn) {
               }
             );
 
+            if (!isSameVisit()) return;
             if (error) throw error;
 
             message.textContent =
@@ -701,6 +673,7 @@ if (adminUsersBtn) {
             adminUsersBtn.click();
 
           } catch (error) {
+            if (!isSameVisit()) return;
             console.error(
               "Account status update failed:",
               error
@@ -720,6 +693,7 @@ if (adminUsersBtn) {
       });
 
     } catch (error) {
+      if (!isCurrent()) return;
       console.error("User loading error:", error);
 
       list.replaceChildren();
@@ -737,6 +711,420 @@ if (adminUsersBackBtn) {
   adminUsersBackBtn.addEventListener("click", () => {
     navigate("adminDashboardScreen");
   });
+}
+
+ // ADMIN STALL MANAGEMENT — read-only listing
+const adminStallsBtn = $("adminStallsBtn");
+const adminStallsBackBtn = $("adminStallsBackBtn");
+
+if (adminStallsBtn) {
+  adminStallsBtn.addEventListener("click", async () => {
+    navigate("adminStallManagementScreen");
+    const { isCurrent, isSameVisit } = adminViewRequest("adminStallManagementScreen");
+
+    const list = $("adminStallsList");
+    const message = $("adminStallsMessage");
+
+    list.replaceChildren();
+    message.textContent = "Loading registered stalls...";
+
+    try {
+      const { data, error } = await db.rpc(
+        "admin_list_stalls"
+      );
+
+      if (!isCurrent()) return;
+      if (error) throw error;
+
+      const stalls = Array.isArray(data) ? data : [];
+
+      list.replaceChildren();
+
+      if (stalls.length === 0) {
+        message.textContent = "No registered stalls found.";
+        return;
+      }
+
+      message.textContent =
+        stalls.length + " registered stall(s) found.";
+
+      stalls.forEach(stall => {
+        const card = document.createElement("div");
+        card.className = "detail-panel";
+
+        const heading = document.createElement("strong");
+        heading.textContent =
+          stall.stall_name || "Unnamed Stall";
+
+        card.appendChild(heading);
+
+        const vendorName = stall.assigned_vendor_id
+          ? (stall.assigned_vendor_name ||
+             "Assigned (name unavailable)")
+          : "Unassigned";
+
+        const fields = [
+          ["Stall ID", stall.stall_id],
+          ["Description",
+            stall.stall_description || "No description"],
+          ["Assigned Vendor", vendorName],
+          ["Status", stall.is_open ? "Open" : "Closed"]
+        ];
+
+        fields.forEach(([label, value]) => {
+          const paragraph = document.createElement("p");
+          paragraph.textContent = label + ": " + value;
+          card.appendChild(paragraph);
+        });
+
+        // EDIT STALL DESCRIPTION
+        const editButton = document.createElement("button");
+        editButton.type = "button";
+        editButton.className = "outline-btn";
+        editButton.textContent = "EDIT DESCRIPTION";
+
+        const editor = document.createElement("div");
+        editor.hidden = true;
+        editor.style.marginTop = "12px";
+
+        const descriptionInput = document.createElement("textarea");
+        descriptionInput.value = stall.stall_description || "";
+        descriptionInput.maxLength = 500;
+        descriptionInput.rows = 3;
+        descriptionInput.style.width = "100%";
+        descriptionInput.setAttribute(
+          "aria-label",
+          "Description for " + stall.stall_name
+        );
+
+        const saveButton = document.createElement("button");
+        saveButton.type = "button";
+        saveButton.className = "primary-btn";
+        saveButton.textContent = "SAVE DESCRIPTION";
+
+        const cancelButton = document.createElement("button");
+        cancelButton.type = "button";
+        cancelButton.className = "outline-btn";
+        cancelButton.textContent = "CANCEL";
+
+        const editMessage = document.createElement("p");
+        editMessage.className = "message";
+        editMessage.setAttribute("role", "status");
+
+        editor.appendChild(descriptionInput);
+        editor.appendChild(saveButton);
+        editor.appendChild(cancelButton);
+        editor.appendChild(editMessage);
+
+        editButton.addEventListener("click", () => {
+          editor.hidden = false;
+          editButton.hidden = true;
+          descriptionInput.focus();
+        });
+
+        cancelButton.addEventListener("click", () => {
+          descriptionInput.value =
+            stall.stall_description || "";
+
+          editMessage.textContent = "";
+          editor.hidden = true;
+          editButton.hidden = false;
+        });
+
+        saveButton.addEventListener("click", async () => {
+          if (!isCurrent() || saveButton.disabled) return;
+
+          const newDescription =
+            descriptionInput.value.trim();
+
+          saveButton.disabled = true;
+          cancelButton.disabled = true;
+          editMessage.textContent = "Saving description...";
+
+          try {
+            const { data, error } = await db.rpc(
+              "admin_update_stall_description",
+              {
+                p_stall_id: stall.stall_id,
+                p_description: newDescription
+              }
+            );
+
+            if (!isSameVisit()) return;
+            if (error) throw error;
+
+            if (data !== true) {
+              throw new Error(
+                "The description was not updated."
+              );
+            }
+
+            // Reload the list to show saved changes
+            adminStallsBtn.click();
+
+          } catch (error) {
+            if (!isSameVisit()) return;
+            console.error(
+              "Stall description update failed:",
+              error
+            );
+
+            const feedback = isCurrent() ? editMessage : message;
+            feedback.textContent =
+              error.message ||
+              "Unable to update the description.";
+
+          } finally {
+            saveButton.disabled = false;
+            cancelButton.disabled = false;
+          }
+        });
+
+        card.appendChild(editButton);
+        card.appendChild(editor);
+
+        // OPEN / CLOSE STALL
+        const statusButton = document.createElement("button");
+
+        statusButton.type = "button";
+
+        statusButton.className = stall.is_open
+          ? "outline-btn"
+          : "primary-btn";
+
+        statusButton.textContent = stall.is_open
+          ? "CLOSE STALL"
+          : "OPEN STALL";
+
+        const statusMessage = document.createElement("p");
+        statusMessage.className = "message";
+        statusMessage.setAttribute("role", "status");
+
+        statusButton.addEventListener("click", async () => {
+          if (!isCurrent() || statusButton.disabled) return;
+
+          const newStatus = !stall.is_open;
+
+          const action = newStatus ? "open" : "close";
+
+          const confirmed = window.confirm(
+            "Are you sure you want to " +
+            action + " " + stall.stall_name + "?"
+          );
+
+          if (!confirmed) return;
+
+          statusButton.disabled = true;
+
+          statusMessage.textContent = newStatus
+            ? "Opening stall..."
+            : "Closing stall...";
+
+          try {
+            const { data, error } = await db.rpc(
+              "admin_set_stall_status",
+              {
+                p_stall_id: stall.stall_id,
+                p_is_open: newStatus
+              }
+            );
+
+            if (!isSameVisit()) return;
+            if (error) throw error;
+
+            if (data !== true) {
+              throw new Error(
+                "Stall status was not updated."
+              );
+            }
+
+            // Reload the list to display the new status
+            adminStallsBtn.click();
+
+          } catch (error) {
+            if (!isSameVisit()) return;
+            console.error(
+              "Stall status update failed:",
+              error
+            );
+
+            const feedback = isCurrent() ? statusMessage : message;
+            feedback.textContent =
+              error.message ||
+              "Unable to update stall status.";
+
+          } finally {
+            statusButton.disabled = false;
+          }
+        });
+
+        card.appendChild(statusButton);
+        card.appendChild(statusMessage);
+
+
+
+        list.appendChild(card);
+      });
+
+    } catch (error) {
+      if (!isCurrent()) return;
+      console.error(
+        "Stall management loading failed:",
+        error
+      );
+
+      list.replaceChildren();
+
+      message.textContent =
+        error.message ||
+        "Unable to load stalls. Please try again.";
+    }
+  });
+}
+
+if (adminStallsBackBtn) {
+  adminStallsBackBtn.addEventListener("click", () => {
+    navigate("adminDashboardScreen");
+  });
+}
+
+// ADMIN SYSTEM OVERVIEW
+
+const adminOverviewBtn = $("adminOverviewBtn");
+const adminOverviewBackBtn = $("adminOverviewBackBtn");
+const adminOverviewRefreshBtn = $("adminOverviewRefreshBtn");
+
+// Statistics to display
+const overviewStatistics = [
+  ["total_users", "TOTAL REGISTERED USERS"],
+  ["total_customers", "TOTAL CUSTOMERS"],
+  ["total_vendors", "REGISTERED VENDORS"],
+  ["suspended_accounts", "SUSPENDED ACCOUNTS"],
+  ["total_stalls", "TOTAL REGISTERED STALLS"],
+  ["open_stalls", "OPEN STALLS"],
+  ["closed_stalls", "CLOSED STALLS"],
+  ["pending_applications", "PENDING VENDOR APPLICATIONS"],
+  ["total_orders", "TOTAL ORDERS"],
+  ["completed_orders", "COMPLETED ORDERS"]
+];
+
+async function loadAdminSystemOverview() {
+  const { isCurrent } = adminViewRequest("adminSystemOverviewScreen");
+
+  const container = $("adminOverviewStats");
+  const message = $("adminOverviewMessage");
+
+  container.replaceChildren();
+  message.textContent = "Loading system statistics...";
+
+  if (adminOverviewRefreshBtn) {
+    adminOverviewRefreshBtn.disabled = true;
+  }
+
+  try {
+
+    // Retrieve statistics through secure Supabase RPC
+    const { data, error } = await db.rpc(
+      "admin_get_system_overview"
+    );
+
+    if (!isCurrent()) return;
+    if (error) throw error;
+
+    if (!data || typeof data !== "object") {
+      throw new Error("Invalid system statistics.");
+    }
+
+    container.replaceChildren();
+
+    overviewStatistics.forEach(([key, label]) => {
+
+      const card = document.createElement("div");
+      card.className = "detail-panel";
+
+      const title = document.createElement("strong");
+      title.textContent = label;
+
+      const value = document.createElement("h2");
+
+      const rawCount = data[key];
+      const count = typeof rawCount === "number" ||
+        (typeof rawCount === "string" && rawCount.trim())
+        ? Number(rawCount) : NaN;
+
+      value.textContent = Number.isSafeInteger(count) && count >= 0
+        ? count.toLocaleString()
+        : "Unavailable";
+
+      value.style.marginTop = "10px";
+      value.style.marginBottom = "5px";
+
+      card.appendChild(title);
+      card.appendChild(value);
+
+      container.appendChild(card);
+
+    });
+
+    message.textContent =
+      "System statistics loaded successfully.";
+
+  } catch (error) {
+    if (!isCurrent()) return;
+
+    console.error(
+      "System overview loading failed:",
+      error
+    );
+
+    container.replaceChildren();
+
+    message.textContent =
+      error.message ||
+      "Unable to load system statistics.";
+
+  } finally {
+
+    if (isCurrent() && adminOverviewRefreshBtn) {
+      adminOverviewRefreshBtn.disabled = false;
+    }
+
+  }
+}
+
+// Open System Overview
+if (adminOverviewBtn) {
+
+  adminOverviewBtn.addEventListener("click", async () => {
+
+    navigate("adminSystemOverviewScreen");
+
+    await loadAdminSystemOverview();
+
+  });
+
+}
+
+// Refresh statistics
+if (adminOverviewRefreshBtn) {
+
+  adminOverviewRefreshBtn.addEventListener("click", async () => {
+
+    await loadAdminSystemOverview();
+
+  });
+
+}
+
+// Return to Admin Dashboard
+if (adminOverviewBackBtn) {
+
+  adminOverviewBackBtn.addEventListener("click", () => {
+
+    navigate("adminDashboardScreen");
+
+  });
+
 }
 
 restoreSession();
